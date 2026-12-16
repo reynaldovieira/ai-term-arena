@@ -300,11 +300,143 @@ function progress(){const t=totals(),m=countMastered();let dates=[];for(let i=13
 let libraryFilter='all',search='';function library(){app.innerHTML=`<div class="section"><div class="eyebrow">Banco de termos</div><h2>Glossário técnico</h2></div><div class="panel stack"><input id="search" class="field" placeholder="Buscar sigla, nome ou conceito..." value="${esc(search)}"><select id="libfilter" class="field"><option value="all">Todas as áreas</option><option value="core">Essenciais</option><option value="advanced">Avançados</option><option value="pending">Pendentes</option><option value="mastered">Dominados</option>${categories.map(c=>`<option>${esc(c)}</option>`).join('')}</select><div id="termList"></div></div>`;document.getElementById('libfilter').value=libraryFilter;document.getElementById('search').oninput=e=>{search=e.target.value;listTerms()};document.getElementById('libfilter').onchange=e=>{libraryFilter=e.target.value;listTerms()};listTerms()}function listTerms(){let q=norm(search),items=terms.filter(t=>(libraryFilter==='all'||libraryFilter===t.tier||libraryFilter==='pending'&&!mastered(t)||libraryFilter==='mastered'&&mastered(t)||t.cat===libraryFilter)&&norm(t.id+' '+t.full+' '+t.def).includes(q));document.getElementById('termList').innerHTML=`<p class="muted">${items.length} termos</p>`+items.map(t=>`<div class="termrow"><div class="row"><h3>${esc(t.id)} <span class="muted">· ${esc(t.cat)} · ${t.tier==='core'?'Essencial':'Avançado'}</span></h3><span class="${mastered(t)?'master':'muted'}">${mastered(t)?'✓ Dominado':info(t).streak+'/2'}</span></div>${t.id!==t.full?`<div class="muted">${esc(t.full)}</div>`:''}<p>${esc(t.def)}</p></div>`).join('')}
 function studyBatch(list){return shuffle(list).sort((a,b)=>Number(info(b).attempts>0)-Number(info(a).attempts>0)).slice(0,12)}function isArcade(){return session&&['timed','survival'].includes(session.mode)}function start(mode){let eligible=mode==='study'?pool().filter(t=>!mastered(t)):mode==='review'?pool().filter(mastered):terms;if(!eligible.length){alert('Não há termos disponíveis neste filtro.');return}session={mode,queue:mode==='study'?studyBatch(eligible):shuffle(eligible),score:0,wrong:0,streak:0,maxStreak:0,lives:3,current:null,feedback:null,ended:false,reason:'',deadline:mode==='timed'?Date.now()+60000:0,questionDeadline:0,newRecord:false,reviewed:new Set(),lastId:null};view='play';document.querySelectorAll('[data-nav]').forEach(b=>b.classList.remove('active'));next();if(isArcade())timer=setInterval(tick,100)}
 function next(){if(!session||session.ended)return;let s=session;if(s.mode==='timed'&&Date.now()>=s.deadline){finish('Tempo esgotado');return}if(s.mode==='study')s.queue=s.queue.filter(t=>!mastered(t));if(s.mode==='review')s.queue=s.queue.filter(t=>!s.reviewed.has(t.id));if(!s.queue.length){if(isArcade())s.queue=shuffle(terms);else if(s.mode==='study'){s.queue=studyBatch(pool().filter(t=>!mastered(t)));if(!s.queue.length){finish('Todos os termos desta área foram dominados');return}}else{finish('Revisão concluída');return}}if(s.queue.length>1&&s.queue[0].id===s.lastId){let i=s.queue.findIndex(t=>t.id!==s.lastId);[s.queue[0],s.queue[i]]=[s.queue[i],s.queue[0]]}let t=s.queue.shift();s.lastId=t.id;let type=isArcade()?'choice':format==='text'?'text':format==='choice'?'choice':info(t).streak===1?'text':Math.random()<.65?'choice':'text';let reverse=type==='choice'&&Math.random()<.3;let same=shuffle(terms.filter(x=>x.id!==t.id&&x.cat===t.cat)),others=shuffle(terms.filter(x=>x.id!==t.id&&x.cat!==t.cat));let opts=shuffle([t,...same.concat(others).slice(0,3)]);s.current={t,type,reverse,opts};s.feedback=null;if(s.mode==='survival')s.questionDeadline=Date.now()+12000;play()}
-function play(){let s=session;if(!s){go('home',true);return}if(s.ended){result();return}let {t,type,reverse,opts}=s.current,arc=isArcade();let labels={study:'Estudo adaptativo',review:'Revisão',timed:'Contra o tempo',survival:'Sobrevivência'};let f=s.feedback;let question=reverse?`Qual definição corresponde a ${t.id}?`:'Qual é o termo técnico?';app.innerHTML=`<div class="row" style="margin-bottom:14px"><button class="ghost small" id="exit">← Sair</button><span class="chip">${labels[s.mode]}</span></div><div class="panel stack"><div class="row"><div><div class="eyebrow">${arc?'Pontuação':'Acertos na sessão'}</div><div class="metric">${s.score}</div></div>${arc?`<div style="text-align:right"><div id="clock" class="timer">—</div>${s.mode==='survival'?`<div class="hearts" aria-label="${s.lives} vidas">${'♥'.repeat(s.lives)}<span style="opacity:.25">${'♥'.repeat(3-s.lives)}</span></div>`:`<div class="muted">Combo ${s.streak}</div>`}</div>`:`<div style="text-align:right"><div class="eyebrow">Erros</div><div class="metric">${s.wrong}</div></div>`}</div>${arc?'<div class="bar"><i id="timebar" style="width:100%;background:var(--purple)"></i></div>':`<div class="row muted"><span>Domínio nesta área</span><strong>${countMastered(pool())}/${pool().length}</strong></div>${bar(Math.round(countMastered(pool())/pool().length*100))}`}</div><div class="panel"><div class="labels"><span class="chip">${esc(t.cat)}</span><span class="chip">${type==='text'?'Recuperação livre':'Múltipla escolha'}</span>${!arc?`<span class="chip">${info(t).streak}/2</span>`:''}</div><div class="muted">${esc(question)}</div><div class="question">${esc(reverse?t.id:t.def)}</div>${type==='choice'?`<div class="options">${opts.map((o,i)=>`<button class="option ${f&&o.id===t.id?'correct':f&&f.selected===o.id&&!f.correct?'wrong':''}" data-choice="${esc(o.id)}" ${f?'disabled':''}><b>${'ABCD'[i]}</b><span>${esc(reverse?o.def:o.id)}</span></button>`).join('')}</div>`:`<form id="answerForm" class="stack"><label class="sr" for="typed">Digite o termo ou a sigla</label><input id="typed" class="field" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Digite a sigla ou nome em inglês" value="${esc(f?.selected||'')}" ${f?'disabled':''}><button class="primary" ${f?'disabled':''}>Confirmar resposta</button></form>`}${f?`<div class="feedback ${f.correct?'good':'bad'}" role="status"><strong style="color:${f.correct?'var(--good)':'var(--bad)'}">${f.correct?(f.newMaster?'✓ Termo dominado!':'✓ Correto!'):f.timeout?'Tempo esgotado!':'Ainda não.'}</strong><p><strong>${esc(t.id)}${t.full!==t.id?' — '+esc(t.full):''}</strong>${esc(t.def)}</p>${f.correct&&!arc&&!f.newMaster?`<p class="muted" style="margin-top:6px">${info(t).streak}/2 acertos consecutivos neste termo.</p>`:''}</div>${s.mode==='timed'?'':`<button id="continue" class="primary wide">${s.mode==='survival'&&s.lives===0?'Ver resultado':'Próxima questão →'}</button>`}`:!arc?'<button id="skip" class="ghost small" style="margin-top:13px">Não lembro · mostrar resposta</button>':''}</div>${arc?'<div class="foot">A–D no teclado também selecionam uma opção.</div>':'<div class="foot">A resposta livre aceita siglas, nomes completos e variações cadastradas.</div>'}`;document.getElementById('exit').onclick=()=>go('home');app.querySelectorAll('[data-choice]').forEach(b=>b.onclick=()=>answer(b.dataset.choice));let form=document.getElementById('answerForm');if(form)form.onsubmit=e=>{e.preventDefault();let value=document.getElementById('typed').value.trim();if(value)answer(value)};let skip=document.getElementById('skip');if(skip)skip.onclick=()=>answer('');let cont=document.getElementById('continue');if(cont)cont.onclick=()=>s.mode==='survival'&&s.lives===0?finish('Você perdeu as três vidas'):next();if(arc)updateClock()}
+function play(){let s=session;if(!s){go('home',true);return}if(s.ended){result();return}let {t,type,reverse,opts}=s.current,arc=isArcade();let labels={study:'Estudo adaptativo',review:'Revisão',timed:'Contra o tempo',survival:'Sobrevivência'};let f=s.feedback;let question=reverse?`Qual definição corresponde a ${t.id}?`:'Qual é o termo técnico?';app.innerHTML=`<div class="row" style="margin-bottom:14px"><button class="ghost small" id="exit">← Sair</button><span class="chip">${labels[s.mode]}</span></div><div class="panel stack"><div class="row"><div><div class="eyebrow">${arc?'Pontuação':'Acertos na sessão'}</div><div class="metric">${s.score}</div></div>${arc?`<div style="text-align:right"><div id="clock" class="timer">—</div>${s.mode==='survival'?`<div class="hearts" aria-label="${s.lives} vidas">${'♥'.repeat(s.lives)}<span style="opacity:.25">${'♥'.repeat(3-s.lives)}</span></div>`:`<div class="muted">Combo ${s.streak}</div>`}</div>`:`<div style="text-align:right"><div class="eyebrow">Erros</div><div class="metric">${s.wrong}</div></div>`}</div>${arc?'<div class="bar"><i id="timebar" style="width:100%;background:var(--purple)"></i></div>':`<div class="row muted"><span>Domínio nesta área</span><strong>${countMastered(pool())}/${pool().length}</strong></div>${bar(Math.round(countMastered(pool())/pool().length*100))}`}</div><div class="panel"><div class="labels"><span class="chip">${esc(t.cat)}</span><span class="chip">${type==='text'?'Recuperação livre':'Múltipla escolha'}</span>${!arc?`<span class="chip">${info(t).streak}/2</span>`:''}</div><div class="muted">${esc(question)}</div><div class="question">${esc(reverse?t.id:t.def)}</div>${type==='choice'?`<div class="options">${opts.map((o,i)=>`<button class="option ${f&&o.id===t.id?'correct':f&&f.selected===o.id&&!f.correct?'wrong':''}" data-choice="${esc(o.id)}" ${f?'disabled':''}><b>${'ABCD'[i]}</b><span>${esc(reverse?o.def:o.id)}</span></button>`).join('')}</div>`:`<form id="answerForm" class="stack"><label class="sr" for="typed">Digite o termo ou a sigla</label><input id="typed" class="field" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Digite a sigla ou nome (EN/PT)" value="${esc(f?.selected||'')}" ${f?'disabled':''}><button class="primary" ${f?'disabled':''}>Confirmar resposta</button></form><div id="semanticReview" class="stack" style="margin-top:10px"></div>`}${f?`<div class="feedback ${f.correct?'good':'bad'}" role="status"><strong style="color:${f.correct?'var(--good)':'var(--bad)'}">${f.correct?(f.newMaster?'✓ Termo dominado!':f.method==='semantic'?'✓ Equivalência semântica aceita!':f.method==='self'?'✓ Confirmado por você!':'✓ Correto!'):f.timeout?'Tempo esgotado!':'Ainda não.'}</strong><p><strong>${esc(t.id)}${t.full!==t.id?' — '+esc(t.full):''}</strong>${esc(t.def)}</p>${f.correct&&!arc&&!f.newMaster?`<p class="muted" style="margin-top:6px">${info(t).streak}/2 acertos consecutivos neste termo.</p>`:''}</div>${s.mode==='timed'?'':`<button id="continue" class="primary wide">${s.mode==='survival'&&s.lives===0?'Ver resultado':'Próxima questão →'}</button>`}`:!arc?'<button id="skip" class="ghost small" style="margin-top:13px">Não lembro · mostrar resposta</button>':''}</div>${arc?'<div class="foot">A–D no teclado também selecionam uma opção.</div>':'<div class="foot">Resposta livre: siglas, variações e equivalências semânticas. A IA roda no aparelho; na primeira avaliação aproximada, pode baixar cerca de 120 MB (prefira Wi-Fi).</div>'}`;document.getElementById('exit').onclick=()=>go('home');app.querySelectorAll('[data-choice]').forEach(b=>b.onclick=()=>answer(b.dataset.choice));let form=document.getElementById('answerForm');if(form)form.onsubmit=e=>{e.preventDefault();let value=document.getElementById('typed').value.trim();if(value)answer(value)};let skip=document.getElementById('skip');if(skip)skip.onclick=()=>answer('');let cont=document.getElementById('continue');if(cont)cont.onclick=()=>s.mode==='survival'&&s.lives===0?finish('Você perdeu as três vidas'):next();if(arc)updateClock()}
 function recordStudy(t,correct){let x={...info(t)},was=x.streak>=2;x.attempts++;if(correct)x.correct++;x.streak=correct?Math.min(2,x.streak+1):0;x.last=Date.now();if(x.streak>=2&&!was)x.masteredAt=dateKey();if(x.streak<2)x.masteredAt=null;state.terms[t.id]=x;let day=dateKey(),d=state.days[day]||{attempts:0,correct:0,mastered:0};d.attempts++;if(correct)d.correct++;if(x.streak>=2&&!was)d.mastered++;state.days[day]=d;save();return !was&&x.streak===2}
-function answer(value,timeout=false){let s=session;if(!s||s.ended||s.feedback)return;if(s.mode==='timed'&&Date.now()>=s.deadline){finish('Tempo esgotado');return}if(s.mode==='survival'&&!timeout&&Date.now()>=s.questionDeadline){answer('',true);return}let {t,type}=s.current;let correct=!timeout&&(type==='choice'?value===t.id:[t.id,t.full,...t.aliases].some(a=>norm(a)===norm(value)&&norm(value)!==''));if(correct){s.score++;s.streak++;s.maxStreak=Math.max(s.maxStreak,s.streak)}else{s.wrong++;s.streak=0;if(s.mode==='survival')s.lives--}let newMaster=false;if(!isArcade()){newMaster=recordStudy(t,correct);if(s.mode==='study'&&!mastered(t))s.queue.push(t);if(s.mode==='review')s.reviewed.add(t.id)}else{if(s.score>state.records[s.mode]){state.records[s.mode]=s.score;s.newRecord=true}state.bestStreak=Math.max(state.bestStreak,s.maxStreak);save()}
+
+/* Local answer grading: exact aliases, unique inflection/typo, and multilingual embeddings. */
+const answerForms=t=>[...new Set([t.id,t.full,...t.aliases].filter(Boolean))];
+const wordList=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().match(/[a-z0-9]+/g)||[];
+function singularWord(w){
+  if(w.length<5)return w;
+  if(w.endsWith('coes'))return w.slice(0,-4)+'cao';
+  if(w.endsWith('oes'))return w.slice(0,-3)+'ao';
+  if(w.endsWith('ies'))return w.slice(0,-3)+'y';
+  if(/(ches|shes|xes|zzes|sses)$/.test(w))return w.slice(0,-2);
+  if(w.endsWith('s')&&!/(ss|us|is|as|os)$/.test(w))return w.slice(0,-1);
+  return w;
+}
+const inflected=s=>wordList(s).map(singularWord).join('');
+function editDistance(a,b){
+  const d=Array.from({length:a.length+1},(_,i)=>[i]);
+  for(let j=1;j<=b.length;j++)d[0][j]=j;
+  for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++){
+    d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));
+    if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])d[i][j]=Math.min(d[i][j],d[i-2][j-2]+1);
+  }
+  return d[a.length][b.length];
+}
+function lexicalGrade(value,t,bank=terms){
+  const v=norm(value);
+  if(!v)return 'wrong';
+  if(answerForms(t).some(a=>norm(a)===v))return 'exact';
+  if(bank.some(o=>o.id!==t.id&&answerForms(o).some(a=>norm(a)===v)))return 'wrong';
+  const stem=inflected(value);
+  const infMatches=bank.filter(o=>answerForms(o).some(a=>inflected(a)===stem));
+  if(infMatches.length===1&&infMatches[0].id===t.id)return 'variation';
+  if(infMatches.length&&!infMatches.some(o=>o.id===t.id))return 'wrong';
+  if(v.length>=6&&v.length<=100){
+    const close=bank.filter(o=>answerForms(o).some(a=>{const n=norm(a);return n.length>=6&&Math.abs(n.length-v.length)<=1&&editDistance(n,v)<=1}));
+    if(close.length===1&&close[0].id===t.id)return 'variation';
+    if(close.length===1&&close[0].id!==t.id)return 'wrong';
+  }
+  return 'semantic';
+}
+let semanticPipeline=null;
+const semanticVectors=new Map();
+function modelStatus(msg){const el=document.getElementById('semanticStatus');if(el)el.textContent=msg}
+function loadSemanticModel(){
+  if(!semanticPipeline){
+    semanticPipeline=(async()=>{
+      const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1');
+      env.allowLocalModels=false;
+      env.useBrowserCache=true;
+      if(env.backends?.onnx?.wasm)env.backends.onnx.wasm.numThreads=1;
+      return pipeline('feature-extraction','Xenova/paraphrase-multilingual-MiniLM-L12-v2',{
+        dtype:'q8',device:'wasm',
+        progress_callback:p=>{
+          if(p.status==='progress'&&p.total>1000000)modelStatus('Carregando IA local: '+Math.floor(p.progress||0)+'%');
+          else if(p.status==='ready')modelStatus('IA local pronta. Analisando resposta…');
+        }
+      });
+    })().catch(e=>{semanticPipeline=null;throw e});
+  }
+  return semanticPipeline;
+}
+const modelLabel=t=>[...new Set([t.full,...t.aliases].filter(Boolean))].join(' / ');
+const cosine=(a,b)=>a.reduce((sum,x,i)=>sum+x*b[i],0);
+async function semanticGrade(value,t){
+  // Short unknown abbreviations cannot be reliably distinguished using sentence embeddings.
+  if(norm(value).length<4||value.length>160)return {accept:false,reason:'uncertain'};
+  const pipe=await loadSemanticModel();
+  modelStatus('Comparando significado com termos próximos…');
+  const tokens=new Set(wordList(value).filter(w=>w.length>3));
+  const candidates=[t,...terms.filter(o=>o.id!==t.id&&
+    (o.cat===t.cat||wordList(modelLabel(o)).some(w=>tokens.has(w))))];
+  const missing=candidates.filter(o=>!semanticVectors.has(o.id));
+  for(let i=0;i<missing.length;i+=8){
+    const batch=missing.slice(i,i+8);
+    const output=await pipe(batch.map(modelLabel),{pooling:'mean',normalize:true});
+    const vectors=output.tolist();
+    batch.forEach((o,j)=>semanticVectors.set(o.id,vectors[j]));
+  }
+  const output=await pipe(value,{pooling:'mean',normalize:true});
+  const query=output.tolist()[0];
+  const scores=candidates.map(o=>({id:o.id,score:cosine(query,semanticVectors.get(o.id))}));
+  const own=scores.find(o=>o.id===t.id).score;
+  const rival=Math.max(-1,...scores.filter(o=>o.id!==t.id).map(o=>o.score));
+  // Conservative starting thresholds, not calibrated probabilities.
+  return {accept:Number.isFinite(own)&&own>=.82&&own-rival>=.055,reason:'uncertain'};
+}
+function askManual(s,q,value,unavailable=false){
+  if(session!==s||s.current!==q||s.feedback||s.ended)return;
+  q.pending=null;q.manual=true;
+  const form=document.getElementById('answerForm');
+  if(!form)return;
+  const box=document.getElementById('semanticReview');
+  box.replaceChildren();
+  const status=document.createElement('p');
+  status.className='muted';
+  status.textContent=unavailable?'Não foi possível usar a IA local. Confira sua resposta antes de registrar.':'A IA não conseguiu confirmar a equivalência com segurança. Confira sua resposta antes de registrar.';
+  const expected=document.createElement('p');
+  expected.textContent='Resposta esperada: '+q.t.id+(q.t.full!==q.t.id?' — '+q.t.full:'');
+  const actions=document.createElement('div');actions.className='actions';
+  for(const [label,correct] of [['Considerar correto',true],['Considerar erro',false]]){
+    const button=document.createElement('button');button.type='button';button.textContent=label;button.className=correct?'primary':'ghost';
+    button.onclick=()=>{if(session===s&&s.current===q&&!s.feedback){commitAnswer(value,false,correct,correct?'self':'')}};actions.append(button);
+  }
+  box.append(status,expected,actions);
+}
+async function answer(value,timeout=false){
+  const s=session;if(!s||s.ended||s.feedback||s.current.pending||s.current.manual)return;
+  const q=s.current;
+  if(q.type==='choice'||timeout||!String(value).trim()){commitAnswer(value,timeout);return;}
+  const grade=lexicalGrade(value,q.t);
+  if(grade!=='semantic'){commitAnswer(value,false,grade!=='wrong',grade);return;}
+  const token={};q.pending=token;
+  const form=document.getElementById('answerForm');
+  if(!form){q.pending=null;return;}
+  form.querySelectorAll('input,button').forEach(el=>el.disabled=true);
+  const skip=document.getElementById('skip');if(skip)skip.disabled=true;
+  const box=document.getElementById('semanticReview');box.replaceChildren();
+  const status=document.createElement('p');status.className='muted';status.id='semanticStatus';status.setAttribute('role','status');
+  status.textContent='Avaliando significado. No primeiro uso, o modelo pode baixar cerca de 120 MB.';
+  const cancel=document.createElement('button');cancel.type='button';cancel.className='ghost small';cancel.textContent='Avaliar manualmente';
+  cancel.onclick=()=>{if(session===s&&s.current===q&&q.pending===token)askManual(s,q,value,true)};
+  box.append(status,cancel);
+  try{
+    const result=await semanticGrade(value,q.t);
+    if(session!==s||s.current!==q||q.pending!==token||s.ended||s.feedback)return;
+    q.pending=null;
+    if(result.accept)commitAnswer(value,false,true,'semantic');else askManual(s,q,value);
+  }catch(e){
+    console.warn('Local semantic grader unavailable',e);
+    if(session===s&&s.current===q&&q.pending===token&&!s.feedback)askManual(s,q,value,true);
+  }
+}
+
+function commitAnswer(value,timeout=false,override=null,method=''){let s=session;if(!s||s.ended||s.feedback)return;if(s.mode==='timed'&&Date.now()>=s.deadline){finish('Tempo esgotado');return}if(s.mode==='survival'&&!timeout&&Date.now()>=s.questionDeadline){answer('',true);return}let {t,type}=s.current;let correct=!timeout&&(override!==null?override:type==='choice'?value===t.id:[t.id,t.full,...t.aliases].some(a=>norm(a)===norm(value)&&norm(value)!==''));if(correct){s.score++;s.streak++;s.maxStreak=Math.max(s.maxStreak,s.streak)}else{s.wrong++;s.streak=0;if(s.mode==='survival')s.lives--}let newMaster=false;if(!isArcade()){newMaster=recordStudy(t,correct);if(s.mode==='study'&&!mastered(t))s.queue.push(t);if(s.mode==='review')s.reviewed.add(t.id)}else{if(s.score>state.records[s.mode]){state.records[s.mode]=s.score;s.newRecord=true}state.bestStreak=Math.max(state.bestStreak,s.maxStreak);save()}
 // Timed mode advances immediately; survival pauses during feedback, then resumes on next question.
-if(s.mode==='timed'){s.feedback={selected:value,correct,timeout,newMaster};play();let active=s;setTimeout(()=>{if(session===active&&!active.ended&&active.feedback)next()},correct?350:850);return}s.feedback={selected:value,correct,timeout,newMaster};play();}
+if(s.mode==='timed'){s.feedback={selected:value,correct,timeout,newMaster};play();let active=s;setTimeout(()=>{if(session===active&&!active.ended&&active.feedback)next()},correct?350:850);return}s.feedback={selected:value,correct,timeout,newMaster,method};play();}
 function updateClock(){let s=session;if(!s||!isArcade()||s.ended)return;let el=document.getElementById('clock'),b=document.getElementById('timebar');if(!el||!b)return;let remain=s.mode==='timed'?Math.max(0,s.deadline-Date.now()):s.feedback?0:Math.max(0,s.questionDeadline-Date.now());let sec=Math.ceil(remain/1000);el.textContent=s.mode==='survival'&&s.feedback?'PAUSA':`${sec}s`;el.classList.toggle('danger',sec<=4&&!s.feedback);b.style.width=`${remain/(s.mode==='timed'?60000:12000)*100}%`}
 function tick(){if(!session||session.ended)return;if(session.mode==='timed'&&Date.now()>=session.deadline){finish('Tempo esgotado');return}if(session.mode==='survival'&&!session.feedback&&Date.now()>=session.questionDeadline){answer('',true);return}updateClock()}
 function stopTimer(){if(timer){clearInterval(timer);timer=null}}function finish(reason){let s=session;if(!s||s.ended)return;s.ended=true;s.reason=reason;stopTimer();if(isArcade()){state.games[s.mode]++;save()}result()}
